@@ -52,6 +52,11 @@ function createFakeModule() {
         mkdir(path: string) {
           mkdirCalls.push(path);
         },
+        // The adapter uses mkdirTree so the mount point is created even when
+        // its parent (/pglite) does not exist yet (pglite >= 0.5.13).
+        mkdirTree(path: string) {
+          mkdirCalls.push(path);
+        },
         mount(fs: any, _opts: any, mountpoint: string) {
           mountCalls.push({ fs, mountpoint });
         },
@@ -229,6 +234,7 @@ describe("pglite-fs adapter @fast", () => {
         FS: {
           filesystems: {},
           mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(_populate: boolean, callback: (err: Error | null) => void) {
             syncfsCalled = true;
@@ -508,6 +514,7 @@ describe("pglite-fs adapter @fast", () => {
         FS: {
           filesystems: {},
           mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(populate: boolean, callback: (err: Error | null) => void) {
             capturedPopulate = populate;
@@ -544,6 +551,7 @@ describe("pglite-fs adapter @fast", () => {
         FS: {
           filesystems: {},
           mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(_populate: boolean, callback: (err: Error | null) => void) {
             callOrder.push("syncfs");
@@ -578,6 +586,7 @@ describe("pglite-fs adapter @fast", () => {
         FS: {
           filesystems: {},
           mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(_populate: boolean, callback: (err: Error | null) => void) {
             callback(new Error("syncfs failed"));

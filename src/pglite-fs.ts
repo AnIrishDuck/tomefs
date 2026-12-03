@@ -23,6 +23,44 @@ import type { SyncPageCache } from "./sync-page-cache.js";
 /** PGlite's data directory inside the WASM filesystem. */
 const PGLITE_DATA = "/pglite/data";
 
+/**
+ * Derive crash-safe Postgres start parameters for PGlite on tomefs.
+ *
+ * PGlite starts Postgres with `-F` (fsync off). That is harmless on
+ * snapshot filesystems (MEMFS/IDBFS), whose persistent image only changes
+ * at an explicit sync. tomefs is different: under cache pressure it writes
+ * evicted dirty pages to the backend *between* syncs, and large syncs may
+ * be split into several backend transactions. With fsync off Postgres
+ * never forces WAL (or pg_control's checkpoint record) to the backend
+ * before the data that depends on it, so a crash in that window can leave
+ * a data directory that fails recovery ("could not locate a valid
+ * checkpoint record") or is silently inconsistent.
+ *
+ * Turning fsync on restores Postgres's write-ahead ordering: tomefs
+ * implements fsync as an atomic per-file flush (pages + metadata), so WAL
+ * is in the backend before any page it describes can be evicted there.
+ * `wal_sync_method=fsync` is required because Emscripten implements
+ * fdatasync (the default method) as a no-op that never reaches the
+ * filesystem.
+ *
+ * Usage:
+ *   const pg = new PGlite({
+ *     fs,
+ *     startParams: crashSafeStartParams(PGlite.defaultStartParams),
+ *   });
+ *
+ * @param defaultStartParams PGlite's defaults (`PGlite.defaultStartParams`).
+ */
+export function crashSafeStartParams(defaultStartParams: readonly string[]): string[] {
+  return [
+    ...defaultStartParams.filter((p) => p !== "-F"),
+    "-c",
+    "fsync=on",
+    "-c",
+    "wal_sync_method=fsync",
+  ];
+}
+
 /** Return type of createTomeFSPGlite — a PGlite Filesystem with tomefs internals exposed. */
 export interface TomeFSPGliteAdapter {
   init(pg: any, emscriptenOptions: any): Promise<{ emscriptenOpts: any }>;

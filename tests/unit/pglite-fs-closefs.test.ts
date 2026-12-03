@@ -45,6 +45,7 @@ describe("pglite-fs closeFs error handling @fast", () => {
       FS: {
         filesystems: {},
         mkdir: () => {},
+        mkdirTree: () => {},
         mount: () => {},
         syncfs: (_populate: boolean, callback: (err: Error | null) => void) => {
           callback(new Error("simulated IDB quota exceeded"));
@@ -103,6 +104,7 @@ describe("pglite-fs closeFs error handling @fast", () => {
       FS: {
         filesystems: {},
         mkdir: () => {},
+        mkdirTree: () => {},
         mount: () => {},
         syncfs: (_populate: boolean, callback: (err: Error | null) => void) => {
           callback(null);
@@ -180,6 +182,7 @@ describe("pglite-fs closeFs error handling @fast", () => {
       FS: {
         filesystems: {},
         mkdir: () => {},
+        mkdirTree: () => {},
         mount: () => {},
         syncfs: (_populate: boolean, callback: (err: Error | null) => void) => {
           callback(new Error("simulated IDB quota exceeded"));
@@ -231,6 +234,7 @@ describe("pglite-fs closeFs error handling @fast", () => {
       FS: {
         filesystems: {},
         mkdir: () => {},
+        mkdirTree: () => {},
         mount: () => {},
         syncfs: (_populate: boolean, callback: (err: Error | null) => void) => {
           callback(null);
