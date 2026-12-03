@@ -49,7 +49,7 @@ function createFakeModule() {
     module: {
       FS: {
         filesystems: {},
-        mkdir(path: string) {
+        mkdirTree(path: string) {
           mkdirCalls.push(path);
         },
         mount(fs: any, _opts: any, mountpoint: string) {
@@ -228,7 +228,7 @@ describe("pglite-fs adapter @fast", () => {
       const fakeModule = {
         FS: {
           filesystems: {},
-          mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(_populate: boolean, callback: (err: Error | null) => void) {
             syncfsCalled = true;
@@ -507,7 +507,7 @@ describe("pglite-fs adapter @fast", () => {
       const fakeModule = {
         FS: {
           filesystems: {},
-          mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(populate: boolean, callback: (err: Error | null) => void) {
             capturedPopulate = populate;
@@ -543,7 +543,7 @@ describe("pglite-fs adapter @fast", () => {
       const fakeModule = {
         FS: {
           filesystems: {},
-          mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(_populate: boolean, callback: (err: Error | null) => void) {
             callOrder.push("syncfs");
@@ -577,7 +577,7 @@ describe("pglite-fs adapter @fast", () => {
       const fakeModule = {
         FS: {
           filesystems: {},
-          mkdir() {},
+          mkdirTree() {},
           mount() {},
           syncfs(_populate: boolean, callback: (err: Error | null) => void) {
             callback(new Error("syncfs failed"));
