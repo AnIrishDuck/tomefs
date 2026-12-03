@@ -44,6 +44,23 @@ Emscripten FS operations are synchronous (C-style), but IndexedDB is async. tome
 
 This requires `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers.
 
+### Crash safety with PGlite
+
+PGlite starts Postgres with fsync **off** (`-F`). On tomefs that is unsafe: dirty pages are written to the backend on eviction, between syncs, so without fsync Postgres cannot guarantee that WAL reaches storage before the pages it describes. A crash in that window (e.g. mid-`CHECKPOINT`) can leave a data directory that fails to start. Always pass crash-safe start parameters:
+
+```ts
+import { PGlite, MemoryFS } from '@electric-sql/pglite';
+import { createTomeFSPGlite, crashSafeStartParams } from 'tomefs/pglite';
+
+const fs = createTomeFSPGlite({ MemoryFS, backend, maxPages: 4096 });
+const pg = new PGlite({
+  fs,
+  startParams: crashSafeStartParams(PGlite.defaultStartParams),
+});
+```
+
+See `tests/pglite/crash-mid-statement.test.ts`.
+
 ## Key Features
 
 - **Bounded memory**: Configurable max pages in cache (default 4096 = 32 MB)
