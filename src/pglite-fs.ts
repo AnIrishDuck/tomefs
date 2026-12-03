@@ -93,7 +93,7 @@ export function createTomeFSPGlite(options: TomeFSPGliteOptions): any {
             if (tomefs) return; // Already mounted
             moduleFS = mod.FS;
             tomefs = createTomeFS(mod.FS, { backend, maxPages });
-            mod.FS.mkdir(PGLITE_DATA);
+            mod.FS.mkdirTree(PGLITE_DATA);
             mod.FS.mount(tomefs, {}, PGLITE_DATA);
           },
         ],
