@@ -62,10 +62,11 @@
     "test:fast": "vitest run --testNamePattern @fast",
     "test:watch": "vitest",
     "bench": "vitest bench",
+    "prepare": "npm run build",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.4.1",
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^25.5.0",
     "fake-indexeddb": "^6.2.5",
     "typescript": "^5.7.0",
