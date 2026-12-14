@@ -1,4 +1,4 @@
-import type { StorageBackend } from "./storage-backend.js";
+import type { StorageBackend, StorageChangeSet } from "./storage-backend.js";
 import type { FileMeta } from "./types.js";
 import { SyncMemoryBackend } from "./sync-memory-backend.js";
 
@@ -114,6 +114,16 @@ export class MemoryBackend implements StorageBackend {
 
   async deleteAll(paths: string[]): Promise<void> {
     this.inner.deleteAll(paths);
+  }
+
+  async applyChanges(changes: StorageChangeSet): Promise<void> {
+    // Synchronous, so nothing can observe a partial application.
+    if (changes.deleteFiles.length > 0) this.inner.deleteFiles(changes.deleteFiles);
+    for (const { path, fromPageIndex } of changes.truncations) {
+      this.inner.deletePagesFrom(path, fromPageIndex);
+    }
+    if (changes.deleteMetas.length > 0) this.inner.deleteMetas(changes.deleteMetas);
+    this.inner.syncAll(changes.pages, changes.metas);
   }
 
   async cleanupOrphanedPages(): Promise<number> {

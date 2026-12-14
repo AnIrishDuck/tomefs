@@ -1,4 +1,4 @@
-import type { StorageBackend } from "./storage-backend.js";
+import type { StorageBackend, StorageChangeSet } from "./storage-backend.js";
 import type { FileMeta } from "./types.js";
 
 /** Object store names used by IdbBackend. */
@@ -596,6 +596,39 @@ export class IdbBackend implements StorageBackend {
         const range = IDBKeyRange.bound([path, 0], [path, ""], false, true);
         pageStore.delete(range);
         metaStore.delete(path);
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("IDB transaction aborted"));
+    });
+  }
+
+  async applyChanges(changes: StorageChangeSet): Promise<void> {
+    const db = await this.getDb();
+    return new Promise((resolve, reject) => {
+      // One transaction over both stores. Requests run in the order they
+      // are issued, so deletions take effect before the writes below.
+      const tx = this.rwTransaction(db, [PAGES_STORE, META_STORE]);
+      const pageStore = tx.objectStore(PAGES_STORE);
+      const metaStore = tx.objectStore(META_STORE);
+
+      for (const path of changes.deleteFiles) {
+        pageStore.delete(IDBKeyRange.bound([path, 0], [path, ""], false, true));
+      }
+      for (const { path, fromPageIndex } of changes.truncations) {
+        pageStore.delete(
+          IDBKeyRange.bound([path, fromPageIndex], [path, ""], false, true),
+        );
+      }
+      for (const path of changes.deleteMetas) {
+        metaStore.delete(path);
+      }
+      for (const { path, pageIndex, data } of changes.pages) {
+        pageStore.put(new Uint8Array(data), this.pageKey(path, pageIndex));
+      }
+      for (const { path, meta } of changes.metas) {
+        metaStore.put({ ...meta }, path);
       }
 
       tx.oncomplete = () => resolve();
