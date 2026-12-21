@@ -574,7 +574,9 @@ describe("RESTRICT prevents deletion with rollback", () => {
         await pg.query(`DELETE FROM r_parents WHERE id = 1`);
       } catch (e: any) {
         caught = true;
-        expect(e.message).toMatch(/violates foreign key/i);
+        // PG <= 18: "violates foreign key constraint"; PG 19 (pglite >= 0.6):
+        // "violates RESTRICT setting of foreign key constraint".
+        expect(e.message).toMatch(/violates (RESTRICT setting of )?foreign key/i);
       }
       expect(caught).toBe(true);
 

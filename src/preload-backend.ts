@@ -603,17 +603,82 @@ export class PreloadBackend implements SyncStorageBackend {
     // old sets are discarded (their contents were flushed). On failure they
     // are merged back so retry includes them. See fast path comment above.
     //
-    // Truncations, deletedFiles, and deletedMeta are still snapshot-copied
-    // because their intermediate cleanups already handle re-addition
-    // correctly (truncations check the value before deleting; delete sets
-    // tolerate idempotent re-deletion).
+    // Truncations, deletedFiles and deletedMeta are taken the same way. A
+    // snapshot copy is not enough: a path deleted again while the flush is
+    // in flight would be a no-op add to the live set and would then be
+    // cleared when the flush finished, leaving its pages on the remote.
     const flushedPageKeys = this.dirtyPages;
     const flushedMetaPaths = this.dirtyMeta;
     this.dirtyPages = new Set();
     this.dirtyMeta = new Set();
-    const flushedTruncations = new Map(this.truncations);
-    const flushedDeletedFiles = new Set(this.deletedFiles);
-    const flushedDeletedMeta = new Set(this.deletedMeta);
+    const flushedTruncations = this.truncations;
+    const flushedDeletedFiles = this.deletedFiles;
+    const flushedDeletedMeta = this.deletedMeta;
+    this.truncations = new Map();
+    this.deletedFiles = new Set();
+    this.deletedMeta = new Set();
+
+    // On failure everything taken above goes back, so the retry repeats the
+    // whole change set. Repeating a deletion or truncation is harmless: any
+    // page that exists in memory at such a path was written after it and is
+    // therefore dirty, and is rewritten after the deletion.
+    const restore = () => {
+      for (const key of flushedPageKeys) this.dirtyPages.add(key);
+      for (const path of flushedMetaPaths) this.dirtyMeta.add(path);
+      for (const path of flushedDeletedFiles) this.deletedFiles.add(path);
+      for (const path of flushedDeletedMeta) this.deletedMeta.add(path);
+      for (const [path, fromIndex] of flushedTruncations) {
+        const current = this.truncations.get(path);
+        if (current === undefined || fromIndex < current) {
+          this.truncations.set(path, fromIndex);
+        }
+      }
+    };
+
+    if (this.remote.applyChanges) {
+      // The remote can apply everything in one atomic step. The in-memory
+      // state is final, so deletions go first and every dirty page and
+      // metadata entry that still exists is written after them. An
+      // interrupted flush leaves the remote exactly as the previous flush
+      // left it.
+      const pages: Array<{ path: string; pageIndex: number; data: Uint8Array }> = [];
+      for (const key of flushedPageKeys) {
+        const data = this.pages.get(key);
+        if (data) {
+          const nullIdx = key.indexOf("\0");
+          pages.push({
+            path: key.substring(0, nullIdx),
+            pageIndex: parseInt(key.substring(nullIdx + 1), 10),
+            data,
+          });
+        }
+      }
+      const metas: Array<{ path: string; meta: FileMeta }> = [];
+      for (const path of flushedMetaPaths) {
+        const m = this.meta.get(path);
+        if (m) metas.push({ path, meta: m });
+      }
+      try {
+        await this.remote.applyChanges({
+          deleteFiles: [...flushedDeletedFiles],
+          truncations: [...flushedTruncations].map(([path, fromPageIndex]) => ({
+            path,
+            fromPageIndex,
+          })),
+          deleteMetas: [...flushedDeletedMeta],
+          pages,
+          metas,
+        });
+      } catch (e) {
+        restore();
+        throw e;
+      }
+      return;
+    }
+
+    // Fallback for remotes without applyChanges: a sequence of separate
+    // operations. NOT crash-atomic — an interruption between steps leaves
+    // the remote with a mixture of old and new files.
 
     const earlyBatch: Array<{
       path: string;
@@ -675,11 +740,6 @@ export class PreloadBackend implements SyncStorageBackend {
           ),
         );
       }
-      for (const [path, fromIndex] of flushedTruncations) {
-        if (this.truncations.get(path) === fromIndex) {
-          this.truncations.delete(path);
-        }
-      }
 
       // 2. Atomically write pages + metadata for non-deleted paths.
       // Uses syncAll so IDB backends commit both in a single transaction,
@@ -693,16 +753,10 @@ export class PreloadBackend implements SyncStorageBackend {
       if (flushedDeletedFiles.size > 0) {
         await this.remote.deleteFiles([...flushedDeletedFiles]);
       }
-      for (const path of flushedDeletedFiles) {
-        this.deletedFiles.delete(path);
-      }
 
       // 4. Batch-delete metadata
       if (flushedDeletedMeta.size > 0) {
         await this.remote.deleteMetas([...flushedDeletedMeta]);
-      }
-      for (const path of flushedDeletedMeta) {
-        this.deletedMeta.delete(path);
       }
 
       // 5. Atomically write pages + metadata for delete-then-recreate paths.
@@ -715,10 +769,7 @@ export class PreloadBackend implements SyncStorageBackend {
       // contents were flushed. Any entries added to this.dirtyPages or
       // this.dirtyMeta during the async work above survive automatically.
     } catch (e) {
-      // Merge flushed dirty entries back so retry includes them.
-      // Entries added during the failed flush are already in the live sets.
-      for (const key of flushedPageKeys) this.dirtyPages.add(key);
-      for (const path of flushedMetaPaths) this.dirtyMeta.add(path);
+      restore();
       throw e;
     }
   }

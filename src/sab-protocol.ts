@@ -93,15 +93,16 @@ export function encodeMessage(
 ): number {
   const jsonStr = JSON.stringify(json);
 
-  // Write JSON directly into the SAB data region using encodeInto(),
-  // skipping the intermediate Uint8Array allocation that encode() makes.
+  // Encode into a private buffer, then copy into the shared data region.
+  // Browsers reject TextEncoder.encodeInto() on a SharedArrayBuffer-backed
+  // view ("The provided Uint8Array value must not be shared"); Node accepts
+  // it, so writing straight into the SAB only fails in production.
   // Leave 4 bytes at the start for the JSON length prefix.
   const jsonWriteStart = JSON_REGION_OFFSET + 4;
-  const jsonTarget = uint8View.subarray(jsonWriteStart);
-  const { read, written: jsonLen } = encoder.encodeInto(jsonStr, jsonTarget);
+  const jsonBytes = encoder.encode(jsonStr);
+  const jsonLen = jsonBytes.length;
 
-  // If encodeInto couldn't write all characters, the buffer is too small
-  if (read !== jsonStr.length) {
+  if (jsonLen > uint8View.byteLength - jsonWriteStart) {
     const bufferSize = uint8View.byteLength;
     throw new Error(
       `SAB buffer overflow: JSON requires more than ${bufferSize - jsonWriteStart} bytes but buffer is ${bufferSize} bytes. ` +
@@ -125,8 +126,9 @@ export function encodeMessage(
     );
   }
 
-  // Write JSON length prefix (4 bytes LE)
+  // Write JSON length prefix (4 bytes LE), then the JSON itself
   dataView.setUint32(JSON_REGION_OFFSET, jsonLen, true);
+  uint8View.set(jsonBytes, jsonWriteStart);
 
   let offset = JSON_REGION_OFFSET + 4 + jsonLen;
 
@@ -169,9 +171,10 @@ export function decodeMessage(
     );
   }
 
-  // Use subarray() instead of slice() — avoids copying the JSON bytes.
-  // The view is consumed immediately by TextDecoder and not retained.
-  const jsonBytes = uint8View.subarray(
+  // slice(), not subarray(): browsers reject TextDecoder.decode() on a
+  // SharedArrayBuffer-backed view, so the JSON bytes are copied into a
+  // private buffer first. (Node accepts shared views; browsers do not.)
+  const jsonBytes = uint8View.slice(
     JSON_REGION_OFFSET + 4,
     JSON_REGION_OFFSET + 4 + jsonLen,
   );

@@ -1,6 +1,23 @@
 import type { FileMeta } from "./types.js";
 
 /**
+ * A set of changes that moves a backend from one consistent state to the
+ * next. Applied in this order: file deletions, truncations, metadata
+ * deletions, then page and metadata writes. A path may therefore be deleted
+ * and rewritten in the same set.
+ */
+export interface StorageChangeSet {
+  /** Paths whose existing pages are all removed. */
+  deleteFiles: string[];
+  /** Remove pages at and beyond fromPageIndex. */
+  truncations: Array<{ path: string; fromPageIndex: number }>;
+  /** Paths whose metadata is removed. */
+  deleteMetas: string[];
+  pages: Array<{ path: string; pageIndex: number; data: Uint8Array }>;
+  metas: Array<{ path: string; meta: FileMeta }>;
+}
+
+/**
  * Interface for pluggable storage backends.
  *
  * Backends handle persistent storage of file pages and metadata.
@@ -97,6 +114,17 @@ export interface StorageBackend {
    * leave pages deleted but metadata intact (or vice versa).
    */
   deleteAll(paths: string[]): Promise<void>;
+
+  /**
+   * Apply a whole change set atomically: after a crash the backend holds
+   * either none of it or all of it.
+   *
+   * PreloadBackend.flush() uses this so that an interrupted flush (tab
+   * closed, process killed) can never leave a mixture of old and new files.
+   * Backends that cannot provide atomicity must not implement it; flush then
+   * falls back to a sequence of separate operations.
+   */
+  applyChanges?(changes: StorageChangeSet): Promise<void>;
 
   /**
    * Find and delete pages that have no corresponding metadata entry.
